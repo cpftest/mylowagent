@@ -1,65 +1,67 @@
 # MyLowAgent
 
-一个跑在本地的 AI agent：**先规划、再执行、执行不了就自动拆小**，并在浏览器里实时显示整棵任务树的进度。
+**English** | [简体中文](README.zh-CN.md)
 
-默认连接你现有的 Ollama：
+A local AI agent that **plans first, then executes, and automatically splits any task it can't finish**, showing the progress of the entire task tree live in your browser.
 
-- 地址：`http://192.168.3.39:11434`
-- 模型：`bonsai-2:latest`
+By default it connects to your existing Ollama:
 
-界面为纯本地 Web（`127.0.0.1:8770`），后端只用 Python 标准库，**无需安装任何第三方依赖**。
+- URL: `http://192.168.3.39:11434`
+- Model: `bonsai-2:latest`
+
+The UI is a purely local web app (`127.0.0.1:8770`), and the backend uses only the Python standard library — **no third-party dependencies required**.
 
 ---
 
-## 快速开始
+## Quick Start
 
 ```bash
 cd /home/cpf/proj/mylowagent
 
-# 直接启动（默认工作目录 = 当前目录，自动打开浏览器）
+# Start directly (workspace defaults to the current directory, opens the browser automatically)
 python3 -m mylowagent
 
-# 指定 agent 的工作目录和端口
+# Specify the agent's workspace and port
 python3 -m mylowagent --workspace ~/proj/demo --port 8770
 
-# 禁止执行 shell 命令（只允许读写文件）
+# Disallow shell commands (file reads/writes only)
 python3 -m mylowagent --no-shell
 ```
 
-打开 <http://127.0.0.1:8770>，在输入框描述任务，点击“开始执行”。
+Open <http://127.0.0.1:8770>, describe your task in the input box, and click “开始执行” (Start).
 
-### 局域网访问
+### LAN Access
 
-默认只监听本机。要让同一局域网的其他设备访问：
+By default the server only listens on localhost. To let other devices on the same LAN access it:
 
 ```bash
-# 先查看本机 IP（例如 192.168.3.12）
+# Find your local IP first (e.g. 192.168.3.12)
 hostname -I
 
-# 监听所有网卡，并设置访问口令（强烈建议）
-python3 -m mylowagent --bind 0.0.0.0 --token '换成你自己的口令'
+# Listen on all interfaces and set an access token (strongly recommended)
+python3 -m mylowagent --bind 0.0.0.0 --token 'replace-with-your-own-token'
 ```
 
-启动信息会打印可用的局域网地址。其他设备打开：
+The startup output prints the available LAN addresses. On other devices, open:
 
 ```
-http://192.168.3.12:8770/?token=换成你自己的口令
+http://192.168.3.12:8770/?token=replace-with-your-own-token
 ```
 
-口令校验通过后会写入 HttpOnly Cookie 并重定向到不带口令的地址，后续页面和 SSE 都自动携带。
+Once the token is validated, it is written to an HttpOnly cookie and the browser is redirected to the URL without the token. Subsequent pages and SSE connections carry it automatically.
 
-- 不想开监听时，更安全的替代方案是 SSH 隧道：
+- If you don't want to open a listener, a safer alternative is an SSH tunnel:
   ```bash
-  ssh -L 8770:127.0.0.1:8770 用户名@192.168.3.12
-  # 然后在本机打开 http://127.0.0.1:8770
+  ssh -L 8770:127.0.0.1:8770 user@192.168.3.12
+  # Then open http://127.0.0.1:8770 on your local machine
   ```
-- 如果启用了防火墙，只需放行可信网段：
+- If a firewall is enabled, only allow trusted subnets:
   ```bash
   sudo ufw allow from 192.168.3.0/24 to any port 8770 proto tcp
   ```
-- **注意**：口令通过明文 HTTP 传输，只适合可信局域网；不要在公网或不可信 Wi-Fi 下这样用，优先 SSH 隧道。即使有口令，也请把 `--workspace` 指向专门的目录，不要指向家目录或重要项目。
+- **Note**: the token is transmitted over plain HTTP, so this is only suitable for trusted LANs. Do not use it on the public internet or untrusted Wi-Fi; prefer an SSH tunnel. Even with a token, point `--workspace` at a dedicated directory — never your home directory or an important project.
 
-也可以安装成命令：
+You can also install it as a command:
 
 ```bash
 pip install -e .
@@ -68,133 +70,134 @@ mylowagent --workspace ~/proj/demo
 
 ---
 
-## 它是怎么工作的
+## How It Works
 
 ```
-用户目标
+User goal
    │
-   ├─ 1. 规划：调用模型把目标拆成 3~6 个可执行步骤
-   │      每个步骤都要求“一个能力有限的模型在 N 次工具调用内完成”
-   │      规划器会把仍然偏大的步骤标记 complex=true
+   ├─ 1. Plan: ask the model to split the goal into 3~6 executable steps
+   │      Each step must be something "a model with limited capability can finish within N tool calls"
+   │      The planner marks steps that are still too large with complex=true
    │
-   ├─ 2. 预拆分：执行到 complex 步骤前，自动再拆成 2~4 个更小的子步骤
+   ├─ 2. Pre-split: before executing a complex step, automatically split it into 2~4 smaller substeps
    │
-   ├─ 3. 执行叶子步骤：ReAct 循环（观察 → 操作 → 验证）
-   │      工具：list_dir / read_file / write_file / run_command / finish
-   │      自报成功后，再进行一次独立复核：把「完成标准 + 工具真实输出」交给模型判断
-   │      复核不通过 → 按失败处理，继续拆分
+   ├─ 3. Execute leaf steps: ReAct loop (observe → act → verify)
+   │      Tools: list_dir / read_file / write_file / run_command / finish
+   │      After a self-reported success, run an independent verification: hand the model
+   │      the "completion criteria + actual tool output" and let it decide
+   │      Verification fails → treat as failure and continue splitting
    │
-   ├─ 4. 失败自动拆分：如果叶子步骤没完成，
-   │      把失败原因交给模型 → 继续拆成子步骤 → 依次执行
-   │      递归深度上限可配置（默认 3 层），节点总数默认上限 60
+   ├─ 4. Auto-split on failure: if a leaf step isn't completed,
+   │      give the failure reason to the model → split into substeps → execute them in order
+   │      Recursion depth is configurable (default 3 levels), total node cap defaults to 60
    │
-   └─ 5. 汇总：全部叶子完成后标记目标完成；否则给出失败原因
+   └─ 5. Summarize: mark the goal complete when all leaves are done; otherwise report the failure reason
 ```
 
-关键点：
+Key points:
 
-- **步骤足够小**：规划提示词明确限制每一步的动作规模，并要求可验证的完成标准（`done_when`）。
-- **失败即拆分**：模型调用 `finish(success=false, summary=原因)`、超过动作上限，或独立复核不通过，都会触发拆分重试，而不是直接放弃。
-- **不轻信自报成功**：每个使用过工具的叶子步骤，在标记完成前都会用一次轻量复核调用核对「完成标准」和「工具真实输出」；复核结果无法解析时沿用自报结果，避免卡死。
-- **进度可见**：规划、拆分、模型调用、每次工具调用、独立复核、命令输出、token 用量都会实时推送到浏览器。
-- **停止**：点击“停止”会中断正在生成的 Ollama 请求（关闭 HTTP 流），并把未完成节点标记为取消。
+- **Steps are small enough**: the planning prompt explicitly limits the scope of each step and requires verifiable completion criteria (`done_when`).
+- **Failure means split**: if the model calls `finish(success=false, summary=reason)`, exceeds the action limit, or fails independent verification, a split-and-retry is triggered instead of giving up.
+- **Don't trust self-reported success**: before marking a leaf step that used tools as complete, a lightweight verification call checks the "completion criteria" against the "actual tool output". If the verification result can't be parsed, the self-reported result is kept to avoid getting stuck.
+- **Visible progress**: planning, splitting, model calls, every tool call, independent verification, command output, and token usage are all streamed to the browser in real time.
+- **Stop**: clicking “停止” (Stop) aborts the in-flight Ollama request (closes the HTTP stream) and marks unfinished nodes as cancelled.
 
 ---
 
-## 配置
+## Configuration
 
-所有配置都可以用环境变量或命令行参数覆盖。
+Every setting can be overridden with an environment variable or a command-line argument.
 
-| 环境变量 | 默认值 | 说明 |
+| Environment Variable | Default | Description |
 | --- | --- | --- |
-| `MYLOWAGENT_OLLAMA_HOST` | `http://192.168.3.39:11434` | Ollama 地址 |
-| `MYLOWAGENT_MODEL` | `bonsai-2:latest` | 模型名 |
-| `MYLOWAGENT_WORKSPACE` | 当前目录 | agent 的工作目录 |
-| `MYLOWAGENT_MAX_DEPTH` | `3` | 最大递归拆分深度 |
-| `MYLOWAGENT_MAX_STEPS` | `6` | 根任务规划的最大步骤数 |
-| `MYLOWAGENT_MAX_SPLIT_STEPS` | `4` | 每次拆分产生的子步骤上限 |
-| `MYLOWAGENT_MAX_ACTIONS` | `8` | 单个叶子步骤的最大工具调用次数 |
-| `MYLOWAGENT_MAX_NODES` | `60` | 任务树节点总数上限 |
-| `MYLOWAGENT_VERIFY` | `true` | 成功前是否做独立复核 |
-| `MYLOWAGENT_NUM_PREDICT_VERIFY` | `200` | 复核调用的最大输出 token |
-| `MYLOWAGENT_ALLOW_SHELL` | `true` | 是否允许执行命令 |
-| `MYLOWAGENT_COMMAND_TIMEOUT` | `60` | 单条命令超时（秒） |
-| `MYLOWAGENT_THINK` | `false` | 是否开启模型 thinking |
-| `MYLOWAGENT_NUM_CTX` | `16384` | 上下文长度 |
-| `MYLOWAGENT_PORT` | `8770` | Web 端口 |
-| `MYLOWAGENT_BIND` | `127.0.0.1` | 监听地址，局域网访问用 `0.0.0.0` |
-| `MYLOWAGENT_TOKEN` | 空 | 访问口令；为空不校验 |
-| `MYLOWAGENT_STATE_DIR` | `~/.local/state/mylowagent` | 运行记录目录 |
+| `MYLOWAGENT_OLLAMA_HOST` | `http://192.168.3.39:11434` | Ollama URL |
+| `MYLOWAGENT_MODEL` | `bonsai-2:latest` | Model name |
+| `MYLOWAGENT_WORKSPACE` | Current directory | Agent workspace |
+| `MYLOWAGENT_MAX_DEPTH` | `3` | Maximum recursive split depth |
+| `MYLOWAGENT_MAX_STEPS` | `6` | Maximum steps in the root task plan |
+| `MYLOWAGENT_MAX_SPLIT_STEPS` | `4` | Maximum substeps per split |
+| `MYLOWAGENT_MAX_ACTIONS` | `8` | Maximum tool calls per leaf step |
+| `MYLOWAGENT_MAX_NODES` | `60` | Maximum total nodes in the task tree |
+| `MYLOWAGENT_VERIFY` | `true` | Whether to run independent verification before success |
+| `MYLOWAGENT_NUM_PREDICT_VERIFY` | `200` | Maximum output tokens for verification calls |
+| `MYLOWAGENT_ALLOW_SHELL` | `true` | Whether command execution is allowed |
+| `MYLOWAGENT_COMMAND_TIMEOUT` | `60` | Timeout per command (seconds) |
+| `MYLOWAGENT_THINK` | `false` | Whether to enable model thinking |
+| `MYLOWAGENT_NUM_CTX` | `16384` | Context length |
+| `MYLOWAGENT_PORT` | `8770` | Web port |
+| `MYLOWAGENT_BIND` | `127.0.0.1` | Listen address; use `0.0.0.0` for LAN access |
+| `MYLOWAGENT_TOKEN` | Empty | Access token; empty disables authentication |
+| `MYLOWAGENT_STATE_DIR` | `~/.local/state/mylowagent` | Run records directory |
 
-> `bonsai-2:latest` 是 thinking 模型。实测关闭 thinking 后速度约 3~4 tok/s，开启会明显更慢，因此默认关闭。
+> `bonsai-2:latest` is a thinking model. Measured speed is about 3~4 tok/s with thinking disabled and noticeably slower with it enabled, so it is off by default.
 
-### 参数建议
+### Tuning Tips
 
-- 任务总是“差一点就完成” → 调大 `--max-actions` 或让规划步骤更细（减小 `--max-depth` 不会让步骤更细，只会减少拆分层数）。
-- 任务拆分过碎、调用次数太多 → 减小 `--max-depth`，或增大 `--max-actions`。
-- 觉得复核太慢 → 启动时加 `--no-verify`，代价是可能把自报成功当真。
-- 模型 404 → 先执行 `ollama pull bonsai-2:latest`。
-
----
-
-## 安全边界
-
-- 文件工具的路径被限制在 `workspace` 内，符号链接逃逸会被拒绝。
-- `run_command` 在工作目录中执行，默认 60 秒超时；带黑名单（`rm -rf /`、`mkfs`、`dd` 写块设备、关机、`sudo`、`curl | sh`、`git push`、`ssh` 等）和交互式命令拦截。
-- Web 服务默认只监听 `127.0.0.1`。**不要**把它直接暴露到公网或不可信局域网：agent 能在工作目录内读写文件并执行命令。
-- 局域网访问请使用 `--bind 0.0.0.0 --token <口令>`，或改用 SSH 隧道；口令只经过明文 HTTP，不可信网络下必须用隧道。
-- 接口接受三种口令形式：URL 查询参数 `?token=`（仅首次打开页面）、`X-Auth-Token` 请求头、`Authorization: Bearer`；页面通过后使用 HttpOnly Cookie。
-- 建议在独立目录或容器里运行，重要数据先备份。
+- Tasks always "almost finish" → increase `--max-actions` or make planning steps finer (reducing `--max-depth` won't make steps finer; it only reduces the number of split levels).
+- Tasks are split too finely and make too many calls → decrease `--max-depth` or increase `--max-actions`.
+- Verification feels too slow → start with `--no-verify`, at the cost of possibly trusting self-reported success.
+- Model 404 → run `ollama pull bonsai-2:latest` first.
 
 ---
 
-## 目录结构
+## Security Boundaries
+
+- File tool paths are confined to the `workspace`; symlink escapes are rejected.
+- `run_command` executes in the working directory with a 60-second default timeout, and blocks denylisted commands (`rm -rf /`, `mkfs`, `dd` writing to block devices, shutdown, `sudo`, `curl | sh`, `git push`, `ssh`, etc.) and interactive commands.
+- The web server listens only on `127.0.0.1` by default. **Do not** expose it directly to the public internet or an untrusted LAN: the agent can read/write files and execute commands within the workspace.
+- For LAN access, use `--bind 0.0.0.0 --token <token>`, or use an SSH tunnel instead; the token travels over plain HTTP, so a tunnel is mandatory on untrusted networks.
+- The API accepts three token forms: the URL query parameter `?token=` (only when first opening the page), the `X-Auth-Token` header, and `Authorization: Bearer`; after the page passes authentication, an HttpOnly cookie is used.
+- Run it in a dedicated directory or container, and back up important data first.
+
+---
+
+## Directory Structure
 
 ```
 mylowagent/
-  config.py      配置
-  llm.py         Ollama 客户端（流式 / JSON / tool calling / 中止）
-  planner.py     规划与 JSON 解析
-  executor.py    叶子任务的 ReAct 工具循环
-  verifier.py    成功前的独立复核
-  tools.py       文件与命令工具（含路径与命令安全策略）
-  agent.py       递归规划/拆分/执行的编排器
-  tasktree.py    任务树、运行状态、事件总线
-  server.py      HTTP + SSE + 静态页面
-  web/           前端（原生 HTML/CSS/JS，无构建步骤）
-  __main__.py    命令行入口
+  config.py      Configuration
+  llm.py         Ollama client (streaming / JSON / tool calling / abort)
+  planner.py     Planning and JSON parsing
+  executor.py    ReAct tool loop for leaf tasks
+  verifier.py    Independent verification before success
+  tools.py       File and command tools (including path and command security policies)
+  agent.py       Orchestrator for recursive planning/splitting/execution
+  tasktree.py    Task tree, run state, event bus
+  server.py      HTTP + SSE + static pages
+  web/           Frontend (vanilla HTML/CSS/JS, no build step)
+  __main__.py    Command-line entry point
 ```
 
-运行结束后，完整任务树会保存到 `~/.local/state/mylowagent/runs/<run_id>.json`，便于复盘。
+When a run ends, the full task tree is saved to `~/.local/state/mylowagent/runs/<run_id>.json` for later review.
 
 ---
 
-## HTTP 接口（可选）
+## HTTP API (Optional)
 
-| 方法 | 路径 | 说明 |
+| Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/api/info` | 当前模型、工作目录和预算 |
-| `GET` | `/api/health` | Ollama 连通性与模型是否存在 |
-| `POST` | `/api/runs` | `{"task": "...", "options": {...}}` 启动一次运行 |
-| `GET` | `/api/runs/<id>` | 运行快照（任务树 + 统计） |
-| `GET` | `/api/runs/<id>/events` | SSE 事件流，支持断线重放 |
-| `POST` | `/api/runs/<id>/cancel` | 取消运行 |
+| `GET` | `/api/info` | Current model, workspace, and budgets |
+| `GET` | `/api/health` | Ollama connectivity and whether the model exists |
+| `POST` | `/api/runs` | `{"task": "...", "options": {...}}` starts a run |
+| `GET` | `/api/runs/<id>` | Run snapshot (task tree + stats) |
+| `GET` | `/api/runs/<id>/events` | SSE event stream with replay after disconnects |
+| `POST` | `/api/runs/<id>/cancel` | Cancel a run |
 
-事件类型：`run`（状态变化）、`node`（节点新增/更新）、`log`、`stats`、`token`（模型流式正文）、`done`。
+Event types: `run` (state change), `node` (node added/updated), `log`, `stats`, `token` (streamed model text), `done`.
 
 ---
 
-## 已知限制
+## Known Limitations
 
-- 规划、执行、复核都由同一个 9B 模型完成，复杂任务仍可能失败；递归拆分是兜底，不是万能。
-- 独立复核能显著减少“假成功”，但复核本身也可能误判；对关键任务建议在 `done_when`/任务描述里写清可执行验证，例如“运行 `pytest` 且退出码为 0”。
-- 模型速度约 3~4 tok/s，长任务需要耐心；界面会持续显示当前阶段和耗时。
-- 目前只支持顺序执行，暂不支持并行子任务。
+- Planning, execution, and verification are all done by the same 9B model, so complex tasks can still fail; recursive splitting is a fallback, not a silver bullet.
+- Independent verification significantly reduces "false successes", but verification itself can misjudge; for critical tasks, write executable checks in `done_when`/the task description, e.g. "run `pytest` and the exit code is 0".
+- Model speed is about 3~4 tok/s, so long tasks require patience; the UI continuously shows the current phase and elapsed time.
+- Only sequential execution is supported; parallel subtasks are not yet available.
 
-## 测试
+## Testing
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
 
-测试不访问 Ollama，覆盖规划 JSON 解析、递归拆分、复核集成、路径逃逸和危险命令拦截。
+The tests do not access Ollama and cover planning JSON parsing, recursive splitting, verification integration, path escapes, and dangerous command blocking.
