@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MyLowAgent · 递归规划 Agent</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">◈</span>
+      <div>
+        <h1>MyLowAgent</h1>
+        <p>先规划 · 再执行 · 失败自动拆分</p>
+      </div>
+    </div>
+    <div class="top-right">
+      <span class="chip" id="modelChip">连接中…</span>
+      <span class="health" id="health"><i></i><span>检测 Ollama…</span></span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card composer">
+      <form id="runForm" autocomplete="off">
+        <label class="sr-only" for="taskInput">任务描述</label>
+        <textarea id="taskInput" rows="3"
+          placeholder="例如：在当前目录创建一个 Python 命令行待办工具，包含 README 和单元测试，并运行测试确认通过。"></textarea>
+        <div class="composer-row">
+          <div class="options">
+            <label class="num">最大拆分深度
+              <input type="number" id="optDepth" min="1" max="5" value="3">
+            </label>
+            <label class="num">单步动作上限
+              <input type="number" id="optActions" min="2" max="12" value="8">
+            </label>
+            <label class="check">
+              <input type="checkbox" id="optShell" checked> 允许执行命令
+            </label>
+          </div>
+          <div class="actions">
+            <button type="submit" class="btn primary" id="runBtn">开始执行</button>
+            <button type="button" class="btn ghost" id="cancelBtn" disabled>停止</button>
+          </div>
+        </div>
+      </form>
+
+      <div class="runbar">
+        <div class="runbar-head">
+          <span class="pill idle" id="runStatus">空闲</span>
+          <span class="phase" id="runPhase">输入任务后开始执行</span>
+          <span class="spacer"></span>
+          <span class="pct" id="progressPct">0%</span>
+        </div>
+        <div class="bar"><div class="bar-fill" id="progressBar"></div></div>
+        <div class="runbar-foot">
+          <span id="progressCounts">尚未开始</span>
+          <span id="elapsed">0.0s</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="columns">
+      <section class="card tree-card">
+        <div class="card-head">
+          <h2>任务树</h2>
+          <span class="legend">
+            <i class="d pending"></i>待执行
+            <i class="d running"></i>执行中
+            <i class="d done"></i>完成
+            <i class="d failed"></i>失败
+          </span>
+        </div>
+        <div id="tree" class="tree">
+          <div class="empty">还没有任务。先在上方描述你的目标。</div>
+        </div>
+      </section>
+
+      <div class="side">
+        <section class="card stats-card">
+          <div class="card-head"><h2>运行统计</h2></div>
+          <div class="stats">
+            <div class="stat"><span id="statCalls">0</span><label>模型调用</label></div>
+            <div class="stat"><span id="statTokIn">0</span><label>输入 tokens</label></div>
+            <div class="stat"><span id="statTokOut">0</span><label>输出 tokens</label></div>
+            <div class="stat"><span id="statTools">0</span><label>工具调用</label></div>
+          </div>
+        </section>
+
+        <section class="card stream-card">
+          <div class="card-head">
+            <h2>模型输出</h2>
+            <span class="hint" id="streamLabel">等待中</span>
+          </div>
+          <pre id="streamText" class="stream">（模型正文输出会实时显示在这里）</pre>
+        </section>
+
+        <section class="card log-card">
+          <div class="card-head">
+            <h2>实时日志</h2>
+            <span class="hint" id="logCount">0 条</span>
+          </div>
+          <div id="log" class="log">
+            <div class="log-empty">运行开始后，这里会显示规划、拆分、工具调用和模型返回。</div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <div id="toast" class="toast"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
