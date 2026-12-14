@@ -9,6 +9,28 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
+from urllib.parse import urlparse
+
+
+def normalize_host(raw, fallback: str = "") -> str:
+    """把用户输入的模型服务地址规范化；非法地址返回空字符串。"""
+    text = str(raw or "").strip()
+    if not text:
+        return fallback
+    if len(text) > 500:
+        return ""
+    if "://" not in text:
+        text = "http://" + text
+    parsed = urlparse(text)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return ""
+    try:
+        parsed.port  # noqa: B018 - 端口非法时 urlparse 会在这里抛错
+    except ValueError:
+        return ""
+    if parsed.query or parsed.fragment:
+        return ""
+    return text.rstrip("/")
 
 
 @dataclass
@@ -16,6 +38,8 @@ class RunOptions:
     max_depth: int = 3
     max_actions: int = 8
     allow_shell: bool = True
+    model: str = ""
+    ollama_host: str = ""
 
     @classmethod
     def from_payload(cls, payload: dict | None, *, settings) -> "RunOptions":
@@ -29,10 +53,28 @@ class RunOptions:
         except (TypeError, ValueError):
             actions = settings.max_actions
         allow_shell = payload.get("allow_shell", settings.allow_shell)
+
+        if "ollama_host" in payload:
+            host = normalize_host(payload.get("ollama_host"))
+            if not host:
+                raise ValueError(
+                    "模型服务地址无效，示例：http://192.168.3.39:11434"
+                )
+        else:
+            host = settings.ollama_host
+
+        model = str(payload.get("model") or "").strip()[:200]
+        if not model:
+            model = settings.model
+        if not model:
+            raise ValueError("请填写模型名称")
+
         return cls(
             max_depth=max(1, min(depth, 6)),
             max_actions=max(2, min(actions, 16)),
             allow_shell=bool(allow_shell),
+            model=model,
+            ollama_host=host,
         )
 
     def public(self) -> dict:
@@ -40,6 +82,8 @@ class RunOptions:
             "max_depth": self.max_depth,
             "max_actions": self.max_actions,
             "allow_shell": self.allow_shell,
+            "model": self.model,
+            "ollama_host": self.ollama_host,
         }
 
 

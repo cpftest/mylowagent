@@ -30,6 +30,18 @@ python3 -m mylowagent --no-shell
 
 Open <http://127.0.0.1:8770>, describe your task in the input box, and click “开始执行” (Start).
 
+### Choosing a Model
+
+The top of the page lets you edit the **model server URL** and **model** directly:
+
+- Enter your Ollama URL, e.g. `http://192.168.3.39:11434`; `http://` is added automatically when omitted.
+- The model dropdown lists every model on that server (from `/api/tags`).
+- To use a model that isn't listed, choose “自定义 / 手动输入…” and type the model name (e.g. `qwen2.5-coder:7b`).
+- Changing the URL refreshes the model list and the connection indicator; you can also click “Refresh model list” to retry.
+- The URL and model apply to runs started afterwards; concurrent runs can each use their own model.
+
+> Your selection is stored in browser localStorage and restored next time.
+
 ### LAN Access
 
 By default the server only listens on localhost. To let other devices on the same LAN access it:
@@ -176,12 +188,15 @@ When a run ends, the full task tree is saved to `~/.local/state/mylowagent/runs/
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/api/info` | Current model, workspace, and budgets |
-| `GET` | `/api/health` | Ollama connectivity and whether the model exists |
+| `GET` | `/api/info` | Default model, workspace, and budgets |
+| `GET` | `/api/health?host=&model=` | Connectivity and whether the model exists |
+| `GET` | `/api/models?host=` | List models on the given Ollama URL |
 | `POST` | `/api/runs` | `{"task": "...", "options": {...}}` starts a run |
 | `GET` | `/api/runs/<id>` | Run snapshot (task tree + stats) |
 | `GET` | `/api/runs/<id>/events` | SSE event stream with replay after disconnects |
 | `POST` | `/api/runs/<id>/cancel` | Cancel a run |
+
+`options` supports `max_depth`, `max_actions`, `allow_shell`, `model`, and `ollama_host`; the last two fall back to the startup defaults.
 
 Event types: `run` (state change), `node` (node added/updated), `log`, `stats`, `token` (streamed model text), `done`.
 

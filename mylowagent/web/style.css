@@ -106,6 +106,86 @@ html, body {
 
 .composer { padding: 18px; margin-bottom: 16px; }
 
+.model-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.field.host { flex: 1 1 300px; }
+.field.model { flex: 1 1 260px; }
+
+.field input {
+  width: 100%;
+  padding: 8px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: #0c141d;
+  color: var(--text);
+  font: 12.5px var(--mono);
+  outline: none;
+  transition: border-color .18s, box-shadow .18s;
+}
+.field select {
+  width: 100%;
+  padding: 8px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: #0c141d;
+  color: var(--text);
+  font: 12.5px var(--mono);
+  outline: none;
+  cursor: pointer;
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, #7f91a6 50%),
+    linear-gradient(135deg, #7f91a6 50%, transparent 50%);
+  background-position: calc(100% - 16px) 52%, calc(100% - 11px) 52%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  padding-right: 30px;
+}
+.field input:focus, .field select:focus {
+  border-color: rgba(52, 211, 153, 0.55);
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.1);
+}
+.field input:disabled, .field select:disabled { opacity: .6; }
+.field input::placeholder { color: #5f7085; }
+
+.model-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.model-picker input[hidden] { display: none; }
+
+.model-hint {
+  margin: 0 0 12px;
+  color: var(--dim);
+  font-size: 11.5px;
+  min-height: 16px;
+  word-break: break-word;
+}
+.model-hint.ok { color: #6ee7b7; }
+.model-hint.warn { color: var(--amber); }
+.model-hint.error { color: var(--red); }
+
+.btn.small {
+  padding: 8px 13px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
 textarea#taskInput {
   width: 100%;
   resize: vertical;
@@ -434,5 +514,7 @@ textarea#taskInput:disabled { opacity: .6; }
   .topbar { align-items: flex-start; flex-direction: column; gap: 10px; }
   .composer-row { align-items: stretch; }
   .actions .btn { flex: 1; }
+  .field.host, .field.model { flex-basis: 100%; }
+  .model-row .btn.small { flex: 1 1 100%; }
   .stats { grid-template-columns: repeat(2, 1fr); }
 }

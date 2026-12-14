@@ -16,7 +16,7 @@ from .agent import Agent
 from .config import Settings
 from .errors import RunCancelled
 from .llm import OllamaClient, OllamaError
-from .tasktree import RunOptions, RunState
+from .tasktree import RunOptions, RunState, normalize_host
 
 WEB_DIR = Path(__file__).resolve().with_name("web")
 
@@ -27,22 +27,14 @@ class App:
         self.runs: dict[str, RunState] = {}
         self.agents: dict[str, Agent] = {}
         self.lock = threading.Lock()
-        self.client = OllamaClient(
-            settings.ollama_host,
-            settings.model,
-            timeout=settings.request_timeout,
-            think=settings.think,
-            num_ctx=settings.num_ctx,
-            keep_alive=settings.keep_alive,
-        )
 
     # ------------------------------------------------------------------ 运行管理
     def start_run(self, task: str, options_payload: dict | None) -> RunState:
         options = RunOptions.from_payload(options_payload, settings=self.settings)
         state = RunState(
             task,
-            model=self.settings.model,
-            host=self.settings.ollama_host,
+            model=options.model,
+            host=options.ollama_host,
             options=options,
         )
         with self.lock:
@@ -240,7 +232,46 @@ class Handler(BaseHTTPRequestHandler):
             )
             return
         if path == "/api/health":
-            self._json(self.app.client.health())
+            query = parse_qs(parsed.query)
+            raw_host = (query.get("host") or [""])[0]
+            host = normalize_host(raw_host, self.app.settings.ollama_host)
+            if not host:
+                self._json(
+                    {"ok": False, "host": "", "error": "模型服务地址无效"},
+                    status=400,
+                )
+                return
+            model = (query.get("model") or [""])[0].strip() or self.app.settings.model
+            client = OllamaClient(host, model, timeout=8)
+            self._json(client.health())
+            return
+        if path == "/api/models":
+            raw_host = (parse_qs(parsed.query).get("host") or [""])[0]
+            host = normalize_host(raw_host, self.app.settings.ollama_host)
+            if not host:
+                self._json(
+                    {
+                        "ok": False,
+                        "host": "",
+                        "models": [],
+                        "error": "模型服务地址无效，示例：http://192.168.3.39:11434",
+                    },
+                    status=400,
+                )
+                return
+            try:
+                client = OllamaClient(host, "", timeout=8)
+                models = client.list_models(timeout=8)
+                self._json({"ok": True, "host": host, "models": models})
+            except Exception as exc:  # noqa: BLE001 - 地址不可达要反馈给页面
+                self._json(
+                    {
+                        "ok": False,
+                        "host": host,
+                        "models": [],
+                        "error": f"无法获取模型列表：{exc}",
+                    }
+                )
             return
         if path.startswith("/api/runs/"):
             parts = path.strip("/").split("/")  # ["api", "runs", "<id>", ...]
@@ -284,7 +315,11 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(options, dict):
                 self._json({"error": "options 必须是 JSON 对象"}, status=400)
                 return
-            state = self.app.start_run(task, options)
+            try:
+                state = self.app.start_run(task, options)
+            except ValueError as exc:
+                self._json({"error": str(exc)}, status=400)
+                return
             self._json(
                 {
                     "run_id": state.id,

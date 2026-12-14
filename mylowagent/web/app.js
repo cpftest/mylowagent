@@ -4,6 +4,7 @@
 const $ = (id) => document.getElementById(id);
 const LAST_RUN = "mylowagent.lastRun";
 const PREFS = "mylowagent.prefs";
+const CUSTOM_MODEL = "__custom__";
 
 const STATUS_LABEL = {
   pending: "等待中",
@@ -68,7 +69,6 @@ document.addEventListener("DOMContentLoaded", () => {
   bindEvents();
   loadPrefs();
   loadInfo();
-  loadHealth();
   const params = new URLSearchParams(location.search);
   const runFromUrl = params.get("run");
   const last = runFromUrl || localStorage.getItem(LAST_RUN);
@@ -84,9 +84,25 @@ function bindEvents() {
   });
   $("cancelBtn").addEventListener("click", cancelRun);
 
-  for (const id of ["optDepth", "optActions", "optShell"]) {
+  for (const id of ["optDepth", "optActions", "optShell", "optHost", "optModel"]) {
     $(id).addEventListener("change", savePrefs);
   }
+  $("modelSelect").addEventListener("change", onModelSelectChange);
+
+  $("optHost").addEventListener("input", () => {
+    updateModelChip();
+    scheduleModels(700);
+    scheduleHealth(900);
+  });
+  $("optModel").addEventListener("input", () => {
+    updateModelChip();
+    scheduleHealth(800);
+  });
+  $("refreshModels").addEventListener("click", () => {
+    savePrefs();
+    refreshModels();
+    loadHealth();
+  });
 
   $("log").addEventListener("scroll", () => {
     const el = $("log");
@@ -112,6 +128,9 @@ function loadPrefs() {
     if (prefs.depth) $("optDepth").value = prefs.depth;
     if (prefs.actions) $("optActions").value = prefs.actions;
     if (typeof prefs.shell === "boolean") $("optShell").checked = prefs.shell;
+    if (typeof prefs.host === "string" && prefs.host) $("optHost").value = prefs.host;
+    if (typeof prefs.model === "string" && prefs.model) $("optModel").value = prefs.model;
+    syncModelSelect();
   } catch (_) { /* ignore */ }
 }
 
@@ -120,6 +139,8 @@ function savePrefs() {
     depth: $("optDepth").value,
     actions: $("optActions").value,
     shell: $("optShell").checked,
+    host: $("optHost").value.trim(),
+    model: $("optModel").value.trim(),
   }));
 }
 
@@ -128,41 +149,160 @@ async function loadInfo() {
     const res = await fetch("/api/info");
     if (!res.ok) throw new Error("无法读取配置");
     const info = await res.json();
-    const host = info.host.replace(/^https?:\/\//, "");
-    $("modelChip").textContent = `${info.model} @ ${host}`;
-    $("modelChip").title = `工作目录：${info.workspace}`;
     if (!localStorage.getItem(PREFS)) {
       $("optDepth").value = info.max_depth;
       $("optActions").value = info.max_actions;
       $("optShell").checked = !!info.allow_shell;
     }
+    if (!$("optHost").value.trim()) $("optHost").value = info.host;
+    if (!$("optModel").value.trim()) $("optModel").value = info.model;
+    $("modelChip").title = `工作目录：${info.workspace}`;
+    updateModelChip();
+    refreshModels({ silent: true });
+    loadHealth();
   } catch (err) {
+    syncModelSelect();
+    updateModelChip();
     toast(err.message || "无法连接本地服务");
+    loadHealth();
+  }
+}
+
+function updateModelChip() {
+  const host = ($("optHost").value || "").trim().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  const model = ($("optModel").value || "").trim() || "未选择模型";
+  $("modelChip").textContent = host ? `${model} @ ${host}` : model;
+}
+
+function syncModelSelect() {
+  const select = $("modelSelect");
+  const input = $("optModel");
+  const value = input.value.trim();
+  const known = Array.from(select.options).some(
+    (option) => option.value === value && option.value !== CUSTOM_MODEL
+  );
+  if (known) {
+    select.value = value;
+    input.hidden = true;
+  } else {
+    select.value = CUSTOM_MODEL;
+    input.hidden = false;
+  }
+}
+
+function onModelSelectChange() {
+  const select = $("modelSelect");
+  const input = $("optModel");
+  if (select.value === CUSTOM_MODEL) {
+    input.hidden = false;
+    input.focus();
+  } else {
+    input.value = select.value;
+    input.hidden = true;
+  }
+  updateModelChip();
+  savePrefs();
+  loadHealth();
+}
+
+let modelsRequested = 0;
+let modelsTimer = null;
+let healthTimer = null;
+let healthRequested = 0;
+
+function scheduleModels(delay) {
+  if (modelsTimer) clearTimeout(modelsTimer);
+  modelsTimer = setTimeout(() => refreshModels({ silent: true }), delay);
+}
+
+function scheduleHealth(delay) {
+  if (healthTimer) clearTimeout(healthTimer);
+  healthTimer = setTimeout(loadHealth, delay);
+}
+
+async function refreshModels(options = {}) {
+  const host = $("optHost").value.trim();
+  const hint = $("modelHint");
+  const button = $("refreshModels");
+  const requestId = ++modelsRequested;
+
+  hint.className = "model-hint";
+  hint.textContent = "正在获取模型列表…";
+  if (!options.silent) button.disabled = true;
+
+  try {
+    const res = await fetch(`/api/models?host=${encodeURIComponent(host)}`);
+    const data = await res.json().catch(() => ({}));
+    if (requestId !== modelsRequested) return;
+    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+    if (data.host) $("optHost").value = data.host;
+    const models = Array.isArray(data.models) ? data.models : [];
+    const select = $("modelSelect");
+    const custom = document.createElement("option");
+    custom.value = CUSTOM_MODEL;
+    custom.textContent = "自定义 / 手动输入…";
+    select.textContent = "";
+    select.appendChild(custom);
+    for (const name of models) {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      select.appendChild(option);
+    }
+
+    if (models.length) {
+      hint.className = "model-hint ok";
+      hint.textContent = `已发现 ${models.length} 个模型：可在下拉中选择，也可选“自定义”手动输入。`;
+      if (!$("optModel").value.trim()) $("optModel").value = models[0];
+    } else {
+      hint.className = "model-hint warn";
+      hint.textContent = "该服务没有返回模型，请选择“自定义”并手动输入模型名。";
+    }
+    syncModelSelect();
+    updateModelChip();
+    savePrefs();
+  } catch (err) {
+    if (requestId !== modelsRequested) return;
+    hint.className = "model-hint error";
+    hint.textContent = `无法获取模型列表：${err.message || err}。仍可手动输入模型名。`;
+  } finally {
+    if (requestId === modelsRequested) button.disabled = $("runBtn").disabled;
   }
 }
 
 async function loadHealth() {
   const box = $("health");
+  const host = $("optHost").value.trim();
+  const model = $("optModel").value.trim();
+  const query = new URLSearchParams();
+  if (host) query.set("host", host);
+  if (model) query.set("model", model);
+  const requestId = ++healthRequested;
+  const label = box.querySelector("span");
+  box.className = "health";
+  label.textContent = "检测中…";
   try {
-    const res = await fetch("/api/health");
+    const res = await fetch(`/api/health?${query.toString()}`);
     const health = await res.json();
-    const label = box.querySelector("span");
+    if (requestId !== healthRequested) return;
     if (health.ok && health.model_present) {
       box.className = "health ok";
-      label.textContent = "Ollama 在线";
+      label.textContent = "模型可用";
       box.title = `${health.host} · 模型 ${health.model}`;
     } else if (health.ok) {
       box.className = "health bad";
       label.textContent = "模型未找到";
-      box.title = `Ollama 在线，但没有 ${health.model}。可用模型：${(health.models || []).join(", ")}`;
+      box.title = `服务在线，但没有 ${health.model}。可用模型：${(health.models || []).join(", ")}`;
     } else {
       box.className = "health bad";
-      label.textContent = "Ollama 不可达";
+      label.textContent = "服务不可达";
       box.title = health.error || "";
     }
   } catch (err) {
+    if (requestId !== healthRequested) return;
     box.className = "health bad";
-    box.querySelector("span").textContent = "无法检测 Ollama";
+    label.textContent = "无法检测服务";
     box.title = String(err);
   }
 }
@@ -177,6 +317,18 @@ async function startRun() {
   if (!task) {
     toast("请先描述要完成的任务");
     $("taskInput").focus();
+    return;
+  }
+  const host = $("optHost").value.trim();
+  const model = $("optModel").value.trim();
+  if (!host) {
+    toast("请填写模型服务地址，例如 http://192.168.3.39:11434");
+    $("optHost").focus();
+    return;
+  }
+  if (!model) {
+    toast("请选择或手动输入模型名称");
+    $("optModel").focus();
     return;
   }
 
@@ -196,6 +348,8 @@ async function startRun() {
       max_depth: Number($("optDepth").value) || 3,
       max_actions: Number($("optActions").value) || 8,
       allow_shell: $("optShell").checked,
+      ollama_host: host,
+      model,
     },
   };
 
@@ -684,6 +838,10 @@ function setBusy(busy) {
   $("optDepth").disabled = busy;
   $("optActions").disabled = busy;
   $("optShell").disabled = busy;
+  $("optHost").disabled = busy;
+  $("optModel").disabled = busy;
+  $("modelSelect").disabled = busy;
+  $("refreshModels").disabled = busy;
   if (busy) startTimer();
 }
 

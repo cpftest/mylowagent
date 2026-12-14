@@ -28,8 +28,8 @@ class Agent:
         self.max_depth = min(self.options.max_depth, settings.max_depth)
         self.max_nodes = settings.max_nodes
         self.llm = OllamaClient(
-            settings.ollama_host,
-            settings.model,
+            self.options.ollama_host or settings.ollama_host,
+            self.options.model or settings.model,
             timeout=settings.request_timeout,
             think=settings.think,
             num_ctx=settings.num_ctx,

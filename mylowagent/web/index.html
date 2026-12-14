@@ -24,6 +24,26 @@
   <main class="wrap">
     <section class="card composer">
       <form id="runForm" autocomplete="off">
+        <div class="model-row">
+          <label class="field host">
+            <span>模型服务地址</span>
+            <input type="text" id="optHost" placeholder="http://192.168.3.39:11434"
+              spellcheck="false" autocomplete="off">
+          </label>
+          <label class="field model">
+            <span>模型</span>
+            <div class="model-picker">
+              <select id="modelSelect" aria-label="选择模型">
+                <option value="__custom__">自定义 / 手动输入…</option>
+              </select>
+              <input type="text" id="optModel" placeholder="手动输入模型名，例如 qwen2.5-coder:7b"
+                spellcheck="false" autocomplete="off" hidden>
+            </div>
+          </label>
+          <button type="button" class="btn ghost small" id="refreshModels">刷新模型列表</button>
+        </div>
+        <div class="model-hint" id="modelHint">正在读取模型服务…</div>
+
         <label class="sr-only" for="taskInput">任务描述</label>
         <textarea id="taskInput" rows="3"
           placeholder="例如：在当前目录创建一个 Python 命令行待办工具，包含 README 和单元测试，并运行测试确认通过。"></textarea>
